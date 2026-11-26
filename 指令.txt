@@ -1,0 +1,29 @@
+我是用Vue3 (script setup、Pinia、IndexedDB储存、Tailwind CSS、Lucide-vue-next)在vs code写代码。现在是开发阶段，没有旧数据。我需要发什么文件给你。
+
+
+我是用Vue3 (script setup、Pinia、IndexedDB储存、Tailwind CSS、Lucide-vue-next)在vs code写代码。现在是开发阶段，没有旧数据。
+你需要查看什么文件可以告诉我。
+我想做一个霍格沃兹游戏模拟器的的(xxx)界面。
+每个文件负责各种功能，不要混在一起。
+
+
+文件夹目录指令
+cd src
+tree /F /A > structure.txt
+
+必用
+G:
+cd vs code
+cd hogwarts-sim
+npm run dev
+npm run dev -- --host
+
+换一行：
+\n\n
+换行：
+\n
+
+git
+git add .
+git commit -m "修复了头像选择路径"
+git push

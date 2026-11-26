@@ -1,0 +1,53 @@
+卷 系统 的文件夹 PATH 列表
+卷序列号为 0009-4972
+G:.
+|   App.vue
+|   main.js
+|   structure.txt
+|   
++---assets
+|       main.css
+|       
++---components
+|   +---create
+|   |       FamilySection.vue
+|   |       MemorySection.vue
+|   |       ParentsSection.vue
+|   |       ProtagonistSection.vue
+|   |       
+|   +---play
+|   |       ActionPanel.vue
+|   |       CharacterSidebar.vue
+|   |       RightDrawerTabs.vue
+|   |       StoryFeed.vue
+|   |       TopStatusBar.vue
+|   |       
+|   \---start
+|           ApiSettingsModal.vue
+|           LoadSaveModal.vue
+|           MagicParticles.vue
+|           
++---constants
+|       characterPresets.js
+|       
++---db
+|       apiConfigDB.js
+|       saveDB.js
+|       
++---router
+|       index.js
+|       
++---services
+|       characterGeneratorService.js
+|       llmService.js
+|       storyEngineService.js
+|       
++---stores
+|       apiStore.js
+|       gameStore.js
+|       
+\---views
+        CharacterCreateView.vue
+        GamePlayView.vue
+        StartMenuView.vue
+        
