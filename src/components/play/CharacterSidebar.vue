@@ -45,7 +45,7 @@ const magicPercent = computed(() => {
 </script>
 
 <template>
-  <aside class="flex w-full shrink-0 flex-col gap-4 border-b border-amber-500/15 bg-slate-900/60 p-4 lg:w-72 lg:border-r lg:border-b-0 lg:overflow-y-auto">
+  <aside class="flex w-full flex-col gap-3.5 bg-slate-900/60 p-4 lg:overflow-y-auto">
     <!-- 巫师名片 -->
     <div class="rounded-xl border border-amber-500/20 bg-slate-950/70 p-4">
       <div class="flex items-start justify-between gap-2">
@@ -124,7 +124,7 @@ const magicPercent = computed(() => {
       </div>
     </div>
 
-    <!-- 童年印记摘要（若创角时生成了回忆） -->
+    <!-- 童年印记摘要 -->
     <div
       v-if="save.profile?.memory?.title"
       class="rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-xs"

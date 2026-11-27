@@ -27,9 +27,9 @@ const tabs = [
 </script>
 
 <template>
-  <aside class="flex w-full shrink-0 flex-col border-t border-amber-500/15 bg-slate-900/60 lg:w-72 lg:border-t-0 lg:border-l">
-    <!-- Tab 切换头 -->
-    <div class="grid grid-cols-3 border-b border-slate-800 bg-slate-950/50 p-1.5">
+  <aside class="flex w-full flex-col bg-slate-900/60 lg:h-full">
+    <!-- Tab 切换头（手机抽屉滚动时吸顶） -->
+    <div class="sticky top-0 z-10 grid grid-cols-3 border-b border-slate-800 bg-slate-950/90 p-1.5 backdrop-blur">
       <button
         v-for="tab in tabs"
         :key="tab.key"
@@ -48,7 +48,7 @@ const tabs = [
     </div>
 
     <!-- Tab 内容列表 -->
-    <div class="flex-1 space-y-2.5 overflow-y-auto p-4">
+    <div class="flex-1 space-y-2.5 p-4 lg:overflow-y-auto">
       <!-- 1. 随身行囊 -->
       <template v-if="activeTab === 'inventory'">
         <div
