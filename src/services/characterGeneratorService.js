@@ -5,12 +5,10 @@ import {
   ATTRIBUTE_MAX,
   BLOOD_STATUS_OPTIONS,
   WEALTH_LEVELS,
-  HOGWARTS_HOUSES
+  PARENTING_STYLES,
+  MARRIAGE_STATUS_OPTIONS
 } from '@/constants/characterPresets'
 
-/**
- * 提取并清洗大模型返回的 JSON 字符串（兼容 ```json 代码块）
- */
 function parseJsonSafely(rawText) {
   const cleaned = rawText
     .replace(/^```(?:json)?\s*/i, '')
@@ -20,7 +18,16 @@ function parseJsonSafely(rawText) {
 }
 
 /**
- * 校验并修正 6 项基础属性，确保严格符合总点数 36 且每项在 [1, 10]
+ * 根据父母血统自动推导主控默认血统
+ */
+export function inferProtagonistBloodStatus(fatherBlood, motherBlood) {
+  if (fatherBlood === '纯血' && motherBlood === '纯血') return '纯血'
+  if (fatherBlood === '麻瓜' && motherBlood === '麻瓜') return '麻瓜出身'
+  return '混血'
+}
+
+/**
+ * 校验六维属性 [1, 10] 且总和严格等于 ATTRIBUTE_TOTAL_POINTS
  */
 function normalizeAttributes(attrs) {
   const keys = ['physique', 'intellect', 'perception', 'charisma', 'willpower', 'magicAffinity']
@@ -34,14 +41,14 @@ function normalizeAttributes(attrs) {
 
   let sum = keys.reduce((acc, k) => acc + result[k], 0)
   let safety = 0
-  while (sum !== ATTRIBUTE_TOTAL_POINTS && safety < 100) {
+  while (sum !== ATTRIBUTE_TOTAL_POINTS && safety < 120) {
     safety++
-    const randomKey = keys[Math.floor(Math.random() * keys.length)]
-    if (sum < ATTRIBUTE_TOTAL_POINTS && result[randomKey] < ATTRIBUTE_MAX) {
-      result[randomKey]++
+    const key = keys[Math.floor(Math.random() * keys.length)]
+    if (sum < ATTRIBUTE_TOTAL_POINTS && result[key] < ATTRIBUTE_MAX) {
+      result[key]++
       sum++
-    } else if (sum > ATTRIBUTE_TOTAL_POINTS && result[randomKey] > ATTRIBUTE_MIN) {
-      result[randomKey]--
+    } else if (sum > ATTRIBUTE_TOTAL_POINTS && result[key] > ATTRIBUTE_MIN) {
+      result[key]--
       sum--
     }
   }
@@ -49,110 +56,200 @@ function normalizeAttributes(attrs) {
 }
 
 /**
- * 校验并修正八维性格滑块 [0, 100]
+ * 八维动态性格初始偏移严格限制在 45 ~ 55（即 ±5）
  */
-function normalizePersonality(pers) {
+function normalizeInitialPersonality(pers) {
   const keys = ['bravery', 'rationality', 'order', 'ambition']
   const result = {}
   keys.forEach((k) => {
     const val = Number(pers?.[k])
-    result[k] = Number.isFinite(val) ? Math.max(0, Math.min(100, Math.round(val))) : 50
+    result[k] = Number.isFinite(val) ? Math.max(45, Math.min(55, Math.round(val))) : 50
   })
   return result
 }
 
 /**
- * 本地离线随机生成（当用户未配置 API Key 时平滑降级）
+ * 规范先天特质：严格 0 ~ 2 个，类别限定为 positive / neutral / negative
  */
-function generateOfflineFallback(currentData, locks) {
-  const surnames = ['沙菲克', '沙克尔', '罗齐尔', '福克斯', '博恩斯', '克劳奇', '奥利凡德', '芬奇', '温特', '布莱克伍德']
-  const maleNames = ['塞巴斯蒂安', '卡斯帕', '朱利安', '西奥多', '艾德里安', '卢卡斯']
-  const femaleNames = ['塞琳娜', '伊芙琳', '奥菲莉亚', '莉莉安', '维奥莱特', '克拉丽莎']
-  const fatherNames = ['亚历山大', '理查德', '埃德蒙', '塞缪尔', '亨利', '马库斯']
-  const motherNames = ['埃莉诺', '玛格丽特', '维多利亚', '海伦娜', '索菲亚', '凯瑟琳']
-  const jobs = ['魔法部傲罗办公室调查员', '圣芒戈魔药治疗师', '古灵阁解咒员', '《预言家日报》专栏记者', '神奇动物保护司研究员', '麻瓜大学历史系教授', '对角巷魔杖木料商']
-  const residences = ['苏格兰高地迷雾山谷的石塔', '伦敦切尔西区隐蔽的联排老宅', '威尔士海岸悬崖上的灯塔小屋', '科茨沃尔德玫瑰园深处的木屋']
-  const memories = [
-    {
-      title: '雨夜的失控漂浮',
-      age: '7岁',
-      content: '七岁生日当晚，你最心爱的黄铜望远镜从书架滑落。你在惊呼中伸手一指，望远镜竟在离地一寸处静止，屋内的所有书页同时无风自动翻飞起来。',
-      impact: '这次魔力暴动让你早早察觉到体内的魔力流动，学会了在情绪波动时保持克制。'
-    },
-    {
-      title: '迷雾森林里的夜骐',
-      age: '9岁',
-      content: '九岁那年你在祖宅后山迷路，却意外看见一匹漆黑如墨、生着蝙蝠双翼的骏马静静注视着你。它没有伤害你，反而用温热的鼻息将你引回了家门。',
-      impact: '这段经历让你对生死与神秘生物产生了超越同龄人的平静与敬畏。'
-    },
-    {
-      title: '壁炉里的翡翠火焰',
-      age: '10岁',
-      content: '十岁夏天，你在壁炉前不小心把一撮银色粉末撒进火苗，火焰瞬间变成耀眼的祖母绿色，壁炉深处隐约传来古老的拉丁语低语。',
-      impact: '你从此对古代魔文和魔法本源产生了近乎执拗的求知欲。'
-    }
-  ]
+function normalizeTraits(traits) {
+  if (!Array.isArray(traits)) return []
+  const validCats = ['positive', 'neutral', 'negative']
+  return traits.slice(0, 2).map((t, idx) => ({
+    id: t.id || `trait_${Date.now()}_${idx}`,
+    name: String(t.name || '未命名特质').trim(),
+    category: validCats.includes(t.category) ? t.category : 'neutral',
+    desc: String(t.desc || '').trim()
+  }))
+}
 
+/**
+ * 规范双层地图节点
+ */
+function normalizeMapNodes(list, prefix) {
+  if (!Array.isArray(list)) return []
+  return list.slice(0, 6).map((node, idx) => ({
+    id: node.id || `${prefix}_${idx + 1}`,
+    name: String(node.name || `${prefix}地点${idx + 1}`).trim(),
+    desc: String(node.desc || '').trim(),
+    highlight: String(node.highlight || '').trim()
+  }))
+}
+
+function normalizeParent(raw, fallback) {
+  const details = raw?.bloodDetails || {}
+  const memories = raw?.memories || {}
+  return {
+    ...fallback,
+    ...raw,
+    age: Number.isFinite(Number(raw?.age)) ? Math.max(18, Math.min(90, Number(raw.age))) : fallback.age,
+    initialAffinity: Number.isFinite(Number(raw?.initialAffinity))
+      ? Math.max(-100, Math.min(100, Number(raw.initialAffinity)))
+      : fallback.initialAffinity,
+    bloodDetails: {
+      heritage: details.heritage ?? fallback.bloodDetails.heritage,
+      schoolRecord: details.schoolRecord ?? fallback.bloodDetails.schoolRecord,
+      wandAndSpecialty: details.wandAndSpecialty ?? fallback.bloodDetails.wandAndSpecialty,
+      career: details.career ?? fallback.bloodDetails.career,
+      attitude: details.attitude ?? fallback.bloodDetails.attitude
+    },
+    memories: {
+      highlight: memories.highlight ?? fallback.memories.highlight,
+      regret: memories.regret ?? fallback.memories.regret,
+      keepsake: memories.keepsake ?? fallback.memories.keepsake
+    }
+  }
+}
+
+function generateOfflineFallback(currentData, locks) {
   const pick = (arr) => arr[Math.floor(Math.random() * arr.length)]
-  const surname = locks.family ? currentData.family.surname : pick(surnames)
+  const surnames = ['霍桑', '阿伯克龙比', '卡文迪什', '温斯洛', '梅林顿', '贝克韦尔']
+  const surname = locks.family && currentData.family.surname ? currentData.family.surname : pick(surnames)
+  const fatherBlood = pick(BLOOD_STATUS_OPTIONS).value
+  const motherBlood = pick(BLOOD_STATUS_OPTIONS).value
   const gender = Math.random() > 0.5 ? '男' : '女'
+
+  const father = normalizeParent(
+    {
+      name: `爱德华·${surname}`,
+      gender: '男',
+      age: 34,
+      appearance: '身形修长，眉骨深邃，习惯佩戴银框眼镜，指节留有细微老茧。',
+      personality: '克制沉稳，习惯先观察再行动',
+      coreValues: '信守承诺与独立判断',
+      parentingStyle: pick(PARENTING_STYLES),
+      bloodStatus: fatherBlood,
+      bloodDetails: {
+        heritage: `${fatherBlood}背景，重视家族礼仪与真实经历`,
+        schoolRecord: fatherBlood === '麻瓜' ? '布里斯托大学理工科毕业' : '拉文克劳毕业，曾任级长',
+        wandAndSpecialty: fatherBlood === '麻瓜' ? '精密机械维修与木工' : '山楂木杖与变形术、魔咒学',
+        career: fatherBlood === '麻瓜' ? '机械工程师' : '古灵阁解咒员',
+        attitude: fatherBlood === '麻瓜' ? '刚得知魔法界，仍在消化中' : '温和传统，不排斥现实常识'
+      },
+      biography: `出生于${surname}家支，早年经历过一次关键抉择后学会了把情绪藏在平静外表下。`,
+      memories: {
+        highlight: '年轻时独立完成了一项高难度任务并获得认可',
+        regret: '曾因过于专注事务而忽略了家人',
+        keepsake: '一枚磨得发亮的黄铜怀表'
+      },
+      initialAffinity: 65,
+      relationNote: '父亲'
+    },
+    currentData.parents.father
+  )
+
+  const mother = normalizeParent(
+    {
+      name: `海伦·${surname}`,
+      gender: '女',
+      age: 32,
+      appearance: '温婉清秀，目光柔和而敏锐，常穿深色针织衫。',
+      personality: '细腻共情，重视生活秩序与温度',
+      coreValues: '家庭纽带与诚实善良',
+      parentingStyle: pick(PARENTING_STYLES),
+      bloodStatus: motherBlood,
+      bloodDetails: {
+        heritage: `${motherBlood}背景，家风注重互助与韧性`,
+        schoolRecord: motherBlood === '麻瓜' ? '地方学院人文专业毕业' : '赫奇帕奇毕业，擅长草药与魔药',
+        wandAndSpecialty: motherBlood === '麻瓜' ? '草木辨识与家常料理' : '柳木杖与草药学、治愈魔咒',
+        career: motherBlood === '麻瓜' ? '植物学助教' : '圣芒戈见习治疗师',
+        attitude: motherBlood === '麻瓜' ? '对奇异事物充满好奇与谨慎' : '看重包容与务实'
+      },
+      biography: `在日常琐碎中维持着家的秩序，是连接不同观念之间的纽带。`,
+      memories: {
+        highlight: '在困境中守住了家人团聚的承诺',
+        regret: '年轻时放弃过一个未竟的个人理想',
+        keepsake: '一串干枯的薰衣草与银质发夹'
+      },
+      initialAffinity: 70,
+      relationNote: '母亲'
+    },
+    currentData.parents.mother
+  )
+
+  const residence = locks.family && currentData.family.residence
+    ? currentData.family.residence
+    : `${surname}家位于英格兰乡野边缘的宅邸`
 
   const generated = {
     family: {
       surname,
-      bloodStatus: pick(BLOOD_STATUS_OPTIONS).value,
+      residence,
       wealth: pick(WEALTH_LEVELS).value,
-      residence: pick(residences),
-      motto: '暗夜不熄，星火长明',
-      description: `一个在英国魔法界略有名望的${surname}家族，家风严谨且珍视知识传承。`
+      atmosphereKeywords: ['温暖包容', '书卷气浓厚'],
+      motto: '守心明志',
+      description: `${surname}一家定居于${residence}，日常生活兼具烟火气与隐秘的特殊印记。`
     },
     parents: {
-      father: {
-        name: `${pick(fatherNames)}·${surname}`,
-        bloodStatus: pick(BLOOD_STATUS_OPTIONS).value,
-        house: pick(HOGWARTS_HOUSES),
-        occupation: pick(jobs),
-        personality: '沉稳内敛、言出必行，关键时刻极其可靠',
-        relationship: '对你寄予厚望，常在书房教你辨认各类魔法器物'
-      },
-      mother: {
-        name: `${pick(motherNames)}·${surname}`,
-        bloodStatus: pick(BLOOD_STATUS_OPTIONS).value,
-        house: pick(HOGWARTS_HOUSES),
-        occupation: pick(jobs),
-        personality: '聪慧敏锐、幽默风趣，擅长化解棘手难题',
-        relationship: '无条件支持你的选择，鼓励你保持独立思考'
-      }
+      father,
+      mother,
+      meetStory: '经由共同的熟人与一场雨夜的偶遇相识，在相处中逐渐理解彼此的立场。',
+      marriageStatus: pick(MARRIAGE_STATUS_OPTIONS)
     },
     protagonist: {
-      firstName: gender === '男' ? pick(maleNames) : pick(femaleNames),
+      firstName: gender === '男' ? '亚瑟' : '艾米莉',
       gender,
-      appearance: '神情沉静，眼神清澈而富有探究欲，穿着整洁得体的英伦风日常衣物。',
-      traits: '思维敏捷、遇事冷静',
+      birthDate: '1980-07-31',
+      bloodStatus: inferProtagonistBloodStatus(fatherBlood, motherBlood),
+      appearance: '幼年脸庞尚带稚气，眼神清亮，对周围环境充满试探与好奇。',
       attributes: normalizeAttributes({
-        physique: 3 + Math.floor(Math.random() * 6),
-        intellect: 3 + Math.floor(Math.random() * 6),
-        perception: 3 + Math.floor(Math.random() * 6),
-        charisma: 3 + Math.floor(Math.random() * 6),
-        willpower: 3 + Math.floor(Math.random() * 6),
-        magicAffinity: 3 + Math.floor(Math.random() * 6)
+        physique: 6,
+        intellect: 6,
+        perception: 6,
+        charisma: 6,
+        willpower: 6,
+        magicAffinity: 6
       }),
-      personality: {
-        bravery: 20 + Math.floor(Math.random() * 61),
-        rationality: 20 + Math.floor(Math.random() * 61),
-        order: 20 + Math.floor(Math.random() * 61),
-        ambition: 20 + Math.floor(Math.random() * 61)
-      }
+      personality: normalizeInitialPersonality({
+        bravery: 48 + Math.floor(Math.random() * 5),
+        rationality: 48 + Math.floor(Math.random() * 5),
+        order: 48 + Math.floor(Math.random() * 5),
+        ambition: 48 + Math.floor(Math.random() * 5)
+      }),
+      traits: normalizeTraits([
+        {
+          name: '敏锐直觉',
+          category: 'positive',
+          desc: '对情绪变化与环境异样更早察觉。'
+        }
+      ])
     },
-    memory: pick(memories)
+    map: {
+      homeMap: [
+        { id: 'home_nursery', name: '婴儿房 / 卧室', desc: '铺着柔软地毯与木质摇篮的房间，窗外能看到树影。', highlight: '童年最初的起居空间' },
+        { id: 'home_living', name: '起居室与壁炉', desc: '家人常聚的地方，炉火温暖，摆着旧书架与相框。', highlight: '家庭日常交流核心' },
+        { id: 'home_yard', name: '后院与花圃', desc: '围栏环绕的小院，种着草木与灌木，空气清新。', highlight: '适合户外活动与观察自然' }
+      ],
+      neighborhoodMap: [
+        { id: 'nb_lane', name: '门前小径与街角', desc: '连接家门与外界的碎石路，偶有路人或邮差经过。', highlight: '通往外界的第一道门槛' },
+        { id: 'nb_woods', name: '边缘林地', desc: '地势略显起伏的小树林，光影斑驳，充满未知气息。', highlight: '藏着秘境或奇异线索' },
+        { id: 'nb_town', name: '附近集镇中心', desc: '商店、邮局与街巷聚集处，生活气息浓厚。', highlight: '采买与接触外部人群' }
+      ]
+    }
   }
 
   return mergeWithLocks(currentData, generated, locks)
 }
 
-/**
- * 将新生成的数据与已锁定的板块合并（只替换未锁定的板块）
- */
 export function mergeWithLocks(currentData, newData, locks) {
   const merged = JSON.parse(JSON.stringify(currentData))
 
@@ -160,109 +257,142 @@ export function mergeWithLocks(currentData, newData, locks) {
     merged.family = { ...merged.family, ...newData.family }
   }
 
-  if (!locks.father && newData.parents?.father) {
-    merged.parents.father = { ...merged.parents.father, ...newData.parents.father }
-  }
-
-  if (!locks.mother && newData.parents?.mother) {
-    merged.parents.mother = { ...merged.parents.mother, ...newData.parents.mother }
-  }
-
-  if (!locks.protagonist && newData.protagonist) {
-    merged.protagonist = {
-      ...merged.protagonist,
-      ...newData.protagonist,
-      attributes: normalizeAttributes(newData.protagonist.attributes),
-      personality: normalizePersonality(newData.protagonist.personality)
+  if (newData.parents) {
+    if (!locks.father && newData.parents.father) {
+      merged.parents.father = normalizeParent(newData.parents.father, merged.parents.father)
+    }
+    if (!locks.mother && newData.parents.mother) {
+      merged.parents.mother = normalizeParent(newData.parents.mother, merged.parents.mother)
+    }
+    if (!locks.father || !locks.mother) {
+      if (newData.parents.meetStory) merged.parents.meetStory = newData.parents.meetStory
+      if (newData.parents.marriageStatus) merged.parents.marriageStatus = newData.parents.marriageStatus
     }
   }
 
-  if (!locks.memory && newData.memory) {
-    merged.memory = { ...merged.memory, ...newData.memory }
+  if (!locks.protagonist && newData.protagonist) {
+    const inferredBlood =
+      newData.protagonist.bloodStatus ||
+      inferProtagonistBloodStatus(merged.parents.father.bloodStatus, merged.parents.mother.bloodStatus)
+    merged.protagonist = {
+      ...merged.protagonist,
+      ...newData.protagonist,
+      bloodStatus: inferredBlood,
+      attributes: normalizeAttributes(newData.protagonist.attributes),
+      personality: normalizeInitialPersonality(newData.protagonist.personality),
+      traits: normalizeTraits(newData.protagonist.traits)
+    }
+  }
+
+  if (!locks.map && newData.map) {
+    merged.map = {
+      homeMap: normalizeMapNodes(newData.map.homeMap, 'home'),
+      neighborhoodMap: normalizeMapNodes(newData.map.neighborhoodMap, 'nb')
+    }
   }
 
   return merged
 }
 
 export const characterGeneratorService = {
-  /**
-   * 生成角色信息（支持全量生成 & 携带已锁定模块上下文的局部重新生成）
-   * @param {Object} params
-   * @param {Object|null} params.apiProfile - 当前激活的 API 配置（为 null 时自动使用本地随机）
-   * @param {Object} params.currentData - 当前表单数据
-   * @param {Object} params.locks - 各模块锁定状态 { family, father, mother, protagonist, memory }
-   * @param {string} params.customPrompt - 用户可选的灵感关键词（如“古老黑魔法世家”、“孤儿院长大”）
-   */
   async generateCharacter({ apiProfile, currentData, locks, customPrompt = '' }) {
-    // 若全部已锁定，直接原样返回
     const allLocked = Object.values(locks).every(Boolean)
-    if (allLocked) {
-      return currentData
-    }
+    if (allLocked) return currentData
 
-    // 若未配置好 API，平滑降级为本地随机生成
     if (!apiProfile || !apiProfile.baseUrl || !apiProfile.apiKey || !apiProfile.selectedModel) {
-      // 模拟短暂生成延迟提升交互手感
-      await new Promise((r) => setTimeout(r, 400))
+      await new Promise((r) => setTimeout(r, 350))
       return generateOfflineFallback(currentData, locks)
     }
 
-    // 整理已锁定的既定事实，让 AI 围绕锁定内容保持高度一致
     const lockedContext = {}
     if (locks.family) lockedContext.family = currentData.family
     if (locks.father) lockedContext.father = currentData.parents.father
     if (locks.mother) lockedContext.mother = currentData.parents.mother
     if (locks.protagonist) lockedContext.protagonist = currentData.protagonist
-    if (locks.memory) lockedContext.memory = currentData.memory
+    if (locks.map) lockedContext.map = currentData.map
 
     const unlockedSections = Object.entries(locks)
       .filter(([, isLocked]) => !isLocked)
       .map(([key]) => key)
 
-    const systemPrompt = `你是一位精通《哈利·波特》魔法世界观的资深设定师。请为一位即将入学霍格沃茨的一年级新生生成完整、自洽且富有英伦魔法质感的角色档案。
+    const systemPrompt = `你是一位擅长从“出生养成”视角构建人物与世界观的设定师。请为玩家生成完整、自洽的角色与居住地设定。
 
 【核心规则】
-1. 必须严格返回合法的纯 JSON 对象，不要包含任何 Markdown 解释文字。
-2. 必须严格遵守【已锁定设定】中的既定事实（例如姓氏、血统、父母关系、性格倾向等必须逻辑自洽）。
-3. 基础属性（physique体魄、intellect智识、perception感知、charisma魅力、willpower意志、magicAffinity魔力亲和）每项为 1~10 的整数，6项之和必须严格等于 ${ATTRIBUTE_TOTAL_POINTS}。
-4. 动态性格（bravery勇敢度、rationality理性度、order守序度、ambition野心度）每项为 0~100 的整数（0为极度谨慎/感性/叛逆/谦逊，100为极度勇敢/理性/守序/野心）。
-5. bloodStatus 只能从 ["纯血", "混血", "麻瓜出身"] 中选择。
-6. wealth 只能从 ["赤贫", "拮据", "小康", "殷实", "豪门"] 中选择。
-7. parents.father.house 和 parents.mother.house 只能从 ["格兰芬多", "斯莱特林", "拉文克劳", "赫奇帕奇", "麻瓜/非霍格沃茨"] 中选择。
+1. 严格输出纯 JSON，不要包含 Markdown 代码块或多余解释。
+2. 尊重【已锁定设定】，未锁定模块需与其逻辑自洽。
+3. 八维动态性格（bravery勇敢、rationality理性、order守序、ambition野心）为 0~100 的整数，但【初始生成必须严格在 45 ~ 55 之间（即围绕 50 做 ±5 以内的微调）】。
+4. 六维基础属性（physique体魄、intellect智识、perception感知、charisma魅力、willpower意志、magicAffinity魔力亲和）每项 1~10 整数，6 项总和严格等于 ${ATTRIBUTE_TOTAL_POINTS}。
+5. 主控先天特质 traits 数量必须为 0 ~ 2 个；每项包含 name、category（"positive" | "neutral" | "negative"）、desc。
+6. 居住地地图 map 必须包含 homeMap（家里小地图，3~5 个房间/区域）和 neighborhoodMap（居住地周围，3~5 个周边地点），且与 family.residence 及血统/经济背景高度契合。
 
-【返回 JSON 结构模板】
+【JSON 结构模板】
 {
   "family": {
-    "surname": "姓氏（纯中文音译，如：沙菲克）",
-    "bloodStatus": "纯血|混血|麻瓜出身",
+    "surname": "姓氏",
+    "residence": "居住地",
     "wealth": "赤贫|拮据|小康|殷实|豪门",
-    "residence": "居住地描述",
-    "motto": "家族格言（若麻瓜家庭可写家庭信条）",
-    "description": "家族背景简述（50-100字）"
+    "atmosphereKeywords": ["关键词1", "关键词2"],
+    "motto": "家族格言/信条",
+    "description": "家族简述"
   },
   "parents": {
     "father": {
-      "name": "全名",
-      "bloodStatus": "纯血|混血|麻瓜出身",
-      "house": "格兰芬多|斯莱特林|拉文克劳|赫奇帕奇|麻瓜/非霍格沃茨",
-      "occupation": "职业",
-      "personality": "性格特征",
-      "relationship": "与主角的关系"
+      "name": "姓名",
+      "gender": "男",
+      "age": 34,
+      "appearance": "外貌",
+      "personality": "性格",
+      "coreValues": "核心价值观（最看重什么）",
+      "parentingStyle": "育儿风格",
+      "bloodStatus": "纯血|混血|麻瓜",
+      "bloodDetails": {
+        "heritage": "家族渊源/血统来源/籍贯背景",
+        "schoolRecord": "霍格沃茨履历/学历母校",
+        "wandAndSpecialty": "魔杖与擅长魔法/职业技能特长",
+        "career": "当前职业",
+        "attitude": "对魔法/麻瓜的态度"
+      },
+      "biography": "个人小传",
+      "memories": {
+        "highlight": "高光回忆",
+        "regret": "遗憾回忆",
+        "keepsake": "旧物"
+      },
+      "initialAffinity": 65
     },
     "mother": {
-      "name": "全名",
-      "bloodStatus": "纯血|混血|麻瓜出身",
-      "house": "格兰芬多|斯莱特林|拉文克劳|赫奇帕奇|麻瓜/非霍格沃茨",
-      "occupation": "职业",
-      "personality": "性格特征",
-      "relationship": "与主角的关系"
-    }
+      "name": "姓名",
+      "gender": "女",
+      "age": 32,
+      "appearance": "外貌",
+      "personality": "性格",
+      "coreValues": "核心价值观（最看重什么）",
+      "parentingStyle": "育儿风格",
+      "bloodStatus": "纯血|混血|麻瓜",
+      "bloodDetails": {
+        "heritage": "家族渊源/血统来源/籍贯背景",
+        "schoolRecord": "霍格沃茨履历/学历母校",
+        "wandAndSpecialty": "魔杖与擅长魔法/职业技能特长",
+        "career": "当前职业",
+        "attitude": "对魔法/麻瓜的态度"
+      },
+      "biography": "个人小传",
+      "memories": {
+        "highlight": "高光回忆",
+        "regret": "遗憾回忆",
+        "keepsake": "旧物"
+      },
+      "initialAffinity": 70
+    },
+    "meetStory": "父母相识契机",
+    "marriageStatus": "婚姻现状"
   },
   "protagonist": {
-    "firstName": "名字（不含姓氏）",
+    "firstName": "名字",
     "gender": "男|女",
-    "appearance": "外貌与气质描写（40-80字）",
-    "traits": "2-3个核心性格标签",
+    "birthDate": "YYYY-MM-DD",
+    "bloodStatus": "纯血|混血|麻瓜出身",
+    "appearance": "外貌",
     "attributes": {
       "physique": 6,
       "intellect": 6,
@@ -276,20 +406,24 @@ export const characterGeneratorService = {
       "rationality": 50,
       "order": 50,
       "ambition": 50
-    }
+    },
+    "traits": [
+      { "name": "特质名", "category": "positive|neutral|negative", "desc": "说明" }
+    ]
   },
-  "memory": {
-    "title": "童年核心回忆标题",
-    "age": "发生年龄（如：8岁）",
-    "content": "一次关键的童年经历或魔力暴动事件描写（80-150字）",
-    "impact": "这段回忆对主角性格或魔法倾向留下的深远影响（30-60字）"
+  "map": {
+    "homeMap": [
+      { "id": "home_1", "name": "房间名", "desc": "描述", "highlight": "特色/可互动点" }
+    ],
+    "neighborhoodMap": [
+      { "id": "nb_1", "name": "周边地点名", "desc": "描述", "highlight": "特色/可探索点" }
+    ]
   }
 }`
 
-    const userPrompt = `请生成角色档案。
-需要重点重新生成的板块：${unlockedSections.join(', ')}
-${Object.keys(lockedContext).length > 0 ? `【已锁定设定（请务必保持前后逻辑一致）】：\n${JSON.stringify(lockedContext, null, 2)}` : '当前无锁定板块，请自由发挥创作一组极具画面感的原创巫师角色。'}
-${customPrompt.trim() ? `【玩家额外灵感要求】：${customPrompt.trim()}` : ''}`
+    const userPrompt = `待生成/更新模块：${unlockedSections.join(', ')}
+${Object.keys(lockedContext).length > 0 ? `【已锁定设定】：\n${JSON.stringify(lockedContext, null, 2)}` : '当前无锁定设定，请创作完整原创设定。'}
+${customPrompt.trim() ? `【灵感要求】：${customPrompt.trim()}` : ''}`
 
     const rawReply = await llmService.chatCompletion({
       baseUrl: apiProfile.baseUrl,
@@ -301,7 +435,6 @@ ${customPrompt.trim() ? `【玩家额外灵感要求】：${customPrompt.trim()}
       ]
     })
 
-    const parsed = parseJsonSafely(rawReply)
-    return mergeWithLocks(currentData, parsed, locks)
+    return mergeWithLocks(currentData, parseJsonSafely(rawReply), locks)
   }
 }

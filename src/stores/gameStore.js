@@ -2,19 +2,68 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { saveDB } from '@/db/saveDB'
 
-// 补全/规范化存档结构，确保所有新老字段完整可用
+function buildInitialRelationships(profile) {
+  const father = profile?.parents?.father
+  const mother = profile?.parents?.mother
+  const list = []
+
+  if (father?.name) {
+    list.push({
+      id: 'npc_father',
+      name: father.name,
+      role: `父亲 · ${father.bloodDetails?.career || father.bloodStatus || '家人'}`,
+      affinity: Number.isFinite(Number(father.initialAffinity)) ? Number(father.initialAffinity) : 65,
+      note: father.coreValues ? `重视：${father.coreValues}` : '家庭成员'
+    })
+  }
+
+  if (mother?.name) {
+    list.push({
+      id: 'npc_mother',
+      name: mother.name,
+      role: `母亲 · ${mother.bloodDetails?.career || mother.bloodStatus || '家人'}`,
+      affinity: Number.isFinite(Number(mother.initialAffinity)) ? Number(mother.initialAffinity) : 70,
+      note: mother.coreValues ? `重视：${mother.coreValues}` : '家庭成员'
+    })
+  }
+
+  return list
+}
+
+function buildInitialWorldMap(profile) {
+  const homeMap = Array.isArray(profile?.map?.homeMap) ? profile.map.homeMap : []
+  const neighborhoodMap = Array.isArray(profile?.map?.neighborhoodMap) ? profile.map.neighborhoodMap : []
+  return {
+    homeMap,
+    neighborhoodMap
+  }
+}
+
 function normalizeSaveData(raw) {
   const profile = raw.profile || {}
-  const homeResidence = profile.family?.residence || '英国郊外的家中'
+  const homeResidence =
+    profile.map?.homeMap?.[0]?.name ||
+    profile.family?.residence ||
+    '家中'
+
+  const relationships =
+    Array.isArray(raw.relationships) && raw.relationships.length > 0
+      ? raw.relationships
+      : buildInitialRelationships(profile)
+
+  const worldMap =
+    raw.worldMap && (Array.isArray(raw.worldMap.homeMap) || Array.isArray(raw.worldMap.neighborhoodMap))
+      ? raw.worldMap
+      : buildInitialWorldMap(profile)
 
   return {
     id: raw.id,
     playerName: raw.playerName || '无名新生',
-    house: raw.house || '未分院',
-    year: raw.year ?? 1,
-    dateText: raw.dateText || '1991年7月31日 · 清晨',
+    house: raw.house || '未入学',
+    year: raw.year ?? 0,
+    dateText: raw.dateText || `${profile.protagonist?.birthDate || '1980-07-31'} · 出生`,
     location: raw.location || homeResidence,
-    chapter: raw.chapter || '第一章 · 翡翠墨水的来信',
+    chapter: raw.chapter || '序章 · 生命的起点',
     galleons: raw.galleons ?? 50,
     stats: {
       energy: raw.stats?.energy ?? 100,
@@ -24,19 +73,20 @@ function normalizeSaveData(raw) {
       housePoints: raw.stats?.housePoints ?? 0
     },
     profile,
+    worldMap,
     inventory: Array.isArray(raw.inventory)
       ? raw.inventory
       : [
           {
             id: 'item_keepsake',
-            name: '旧怀表与随身笔记',
+            name: '成长手记',
             category: '日常用品',
             count: 1,
-            desc: '陪伴你度过童年的随身物件，记录着一些零散的奇思妙想。'
+            desc: '记录幼年点滴与见闻的随身簿册。'
           }
         ],
     spells: Array.isArray(raw.spells) ? raw.spells : [],
-    relationships: Array.isArray(raw.relationships) ? raw.relationships : [],
+    relationships,
     storyLogs: Array.isArray(raw.storyLogs) ? raw.storyLogs : [],
     currentOptions: Array.isArray(raw.currentOptions) ? raw.currentOptions : [],
     updatedAt: raw.updatedAt || Date.now()
@@ -47,7 +97,7 @@ export const useGameStore = defineStore('game', () => {
   const savesList = ref([])
   const currentSave = ref(null)
   const isLoading = ref(false)
-  const isGeneratingTurn = ref(false) // AI 正在推演剧情的加载锁
+  const isGeneratingTurn = ref(false)
 
   const hasSaves = computed(() => savesList.value.length > 0)
 
@@ -67,15 +117,18 @@ export const useGameStore = defineStore('game', () => {
 
   async function startNewGame(payload = {}) {
     const isLegacyString = typeof payload === 'string'
-    const playerName = isLegacyString ? payload : (payload.playerName || '无名新生')
+    const playerName = isLegacyString ? payload : payload.playerName || '无名新生'
+    const profile = isLegacyString ? null : payload.profile || null
 
     const baseData = normalizeSaveData({
       playerName,
-      house: '未分院',
-      year: 1,
-      galleons: isLegacyString ? 50 : (payload.galleons ?? 50),
-      chapter: '九又四分之三站台',
-      profile: isLegacyString ? null : (payload.profile || null),
+      house: '未入学',
+      year: 0,
+      galleons: isLegacyString ? 50 : payload.galleons ?? 50,
+      chapter: '序章 · 生命的起点',
+      profile,
+      worldMap: buildInitialWorldMap(profile),
+      relationships: buildInitialRelationships(profile),
       storyLogs: [],
       currentOptions: []
     })
@@ -98,14 +151,12 @@ export const useGameStore = defineStore('game', () => {
     await fetchSaves()
   }
 
-  // 持久化当前存档到 IndexedDB
   async function persistCurrentSave() {
     if (!currentSave.value) return
     await saveDB.updateSave(currentSave.value)
     await fetchSaves()
   }
 
-  // 追加一条剧情记录
   function appendStoryLog(entry) {
     if (!currentSave.value) return
     currentSave.value.storyLogs.push({
@@ -115,7 +166,6 @@ export const useGameStore = defineStore('game', () => {
     })
   }
 
-  // 玩家手动编辑某一条剧情文本
   async function updateStoryEntryContent(entryId, newContent) {
     if (!currentSave.value) return
     const target = currentSave.value.storyLogs.find((item) => item.id === entryId)
@@ -126,7 +176,6 @@ export const useGameStore = defineStore('game', () => {
     }
   }
 
-  // 应用 AI 返回的状态变更（加隆、精力、地点、时间、物品、好感度等）
   function applyTurnStateChanges(changes = {}) {
     if (!currentSave.value || !changes) return
     const s = currentSave.value
@@ -149,7 +198,6 @@ export const useGameStore = defineStore('game', () => {
       s.stats.housePoints += changes.housePointsDelta
     }
 
-    // 新增物品
     if (Array.isArray(changes.addItems)) {
       changes.addItems.forEach((item) => {
         const existing = s.inventory.find((i) => i.name === item.name)
@@ -167,7 +215,6 @@ export const useGameStore = defineStore('game', () => {
       })
     }
 
-    // 习得新魔咒
     if (Array.isArray(changes.addSpells)) {
       changes.addSpells.forEach((sp) => {
         if (!s.spells.some((existing) => existing.name === sp.name)) {
@@ -182,7 +229,6 @@ export const useGameStore = defineStore('game', () => {
       })
     }
 
-    // 更新 NPC 关系
     if (Array.isArray(changes.relationshipUpdates)) {
       changes.relationshipUpdates.forEach((rel) => {
         const target = s.relationships.find((r) => r.name === rel.name)
@@ -193,7 +239,7 @@ export const useGameStore = defineStore('game', () => {
           s.relationships.push({
             id: `npc_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
             name: rel.name,
-            role: rel.role || '霍格沃茨师生',
+            role: rel.role || '人物',
             affinity: rel.affinityDelta || 10,
             note: rel.note || '初识'
           })

@@ -209,10 +209,12 @@ async function handleManualSave() {
                 :save="gameStore.currentSave"
               />
               <RightDrawerTabs
-                v-else-if="mobileDrawer === 'bag'"
                 :inventory="gameStore.currentSave.inventory"
                 :spells="gameStore.currentSave.spells"
                 :relationships="gameStore.currentSave.relationships"
+                :world-map="gameStore.currentSave.worldMap"
+                :current-location="gameStore.currentSave.location"
+                @select-location="(loc) => { gameStore.currentSave.location = loc; gameStore.persistCurrentSave() }"
               />
             </div>
           </div>
